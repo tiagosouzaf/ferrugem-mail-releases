@@ -1,0 +1,189 @@
+name: Release
+
+# Compila os instaladores do Ferrugem Mail e publica a Release `v<versão>`
+# deste repositório. Roda quando o arquivo VERSION muda (quem o atualiza é o
+# repositório do código, a cada versão nova) ou à mão, em Actions > Release >
+# Run workflow. Se a Release já existe, termina em segundos.
+#
+# O código vem do repositório privado, lido com a chave do segredo
+# SOURCE_DEPLOY_KEY (só leitura). Se a variável FERRUGEM_MS_CLIENT_ID estiver
+# definida (Settings > Secrets and variables > Actions > Variables), o login
+# com a Microsoft vai embutido no app.
+#
+# Este arquivo é gerado: a origem é packaging/releases-repo/ no repositório do
+# código.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - VERSION
+      - .github/workflows/release.yml
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # O log deste repositório é público: sem a lista do que compila.
+  CARGO_TERM_QUIET: "true"
+  GH_TOKEN: ${{ github.token }}
+  SOURCE_REPO: tiagosouzaf/ferrugem-mail
+  FERRUGEM_MS_CLIENT_ID: ${{ vars.FERRUGEM_MS_CLIENT_ID }}
+
+jobs:
+  versao:
+    name: Versão
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      sha: ${{ steps.v.outputs.sha }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          version=$(sed -n 's/^version=//p' VERSION)
+          sha=$(sed -n 's/^sha=//p' VERSION)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "A Release v$version já existe; nada a fazer." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Vou publicar a v$version." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows:
+    name: Windows
+    needs: versao
+    if: needs.versao.outputs.exists == 'false'
+    # 24.04: o wixl do 22.04 (0.101) não aceita caminhos absolutos.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ needs.versao.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: Ferramentas de empacotamento
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 wixl msitools zip
+      - run: bash packaging/dist.sh windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacotes-windows
+          path: target/packages/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux
+    needs: versao
+    if: needs.versao.outputs.exists == 'false'
+    # 22.04: o binário de Linux pede a glibc 2.35 e roda no Ubuntu 22.04+,
+    # Debian 12+, Fedora 36+ e afins.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ needs.versao.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Ferramentas de empacotamento
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config fakeroot
+      - run: bash packaging/dist.sh linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacotes-linux
+          path: target/packages/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    needs: versao
+    if: needs.versao.outputs.exists == 'false'
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ needs.versao.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: bash packaging/dist.sh macos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacotes-macos
+          path: target/packages/*
+          if-no-files-found: error
+
+  release:
+    name: Publicar a Release
+    needs: [versao, windows, linux, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: pacotes
+          merge-multiple: true
+      - name: Publicar
+        env:
+          VERSION: ${{ needs.versao.outputs.version }}
+        run: |
+          cp NOTES.md "$RUNNER_TEMP/notes.md"
+          cd pacotes
+          # Os cinco pacotes têm de existir; sem um deles, não publica.
+          files=(
+            "Ferrugem-Mail-$VERSION-x86_64.msi"
+            "Ferrugem-Mail-$VERSION-windows-x86_64.zip"
+            "Ferrugem-Mail-$VERSION-macos.dmg"
+            "ferrugem-mail_${VERSION}_amd64.deb"
+            "ferrugem-mail-$VERSION-linux-x86_64.tar.gz"
+          )
+          for f in "${files[@]}"; do test -s "$f"; done
+          sha256sum "${files[@]}" > SHA256SUMS
+          cat >> "$RUNNER_TEMP/notes.md" <<NOTES
+
+          ## Arquivos
+
+          | Arquivo | Para |
+          |---|---|
+          | \`Ferrugem-Mail-$VERSION-x86_64.msi\` | **Windows** (instalador: dois cliques e pronto) |
+          | \`Ferrugem-Mail-$VERSION-windows-x86_64.zip\` | Windows (portátil, sem instalar) |
+          | \`Ferrugem-Mail-$VERSION-macos.dmg\` | macOS 11 ou mais novo (Apple Silicon e Intel) |
+          | \`ferrugem-mail_${VERSION}_amd64.deb\` | Ubuntu, Debian e derivados |
+          | \`ferrugem-mail-$VERSION-linux-x86_64.tar.gz\` | Outros Linux |
+          | \`SHA256SUMS\` | Somas SHA-256 |
+          NOTES
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Ferrugem Mail $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "${files[@]}" SHA256SUMS
