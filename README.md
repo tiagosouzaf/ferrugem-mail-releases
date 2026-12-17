@@ -29,12 +29,19 @@ Prefere não instalar? Baixe o `.zip`, extraia e abra o `ferrugem-mail.exe`.
    uma vez). Se o macOS 15 não mostrar a opção, vá em Ajustes do Sistema >
    Privacidade e Segurança e clique em **Abrir Mesmo Assim**.
 
-## Linux
+## Linux: um comando só (Arch, Omarchy, Ubuntu, Fedora...)
 
-- **Ubuntu, Debian e derivados:** baixe o `.deb` e rode
-  `sudo apt install ./ferrugem-mail_<versão>_amd64.deb`.
-- **Outras distribuições:** baixe o `.tar.gz`, extraia e rode
-  `cp -r bin share ~/.local/` dentro da pasta (fica no menu de aplicativos).
+```sh
+curl -fsSL https://raw.githubusercontent.com/tiagosouzaf/ferrugem-mail-releases/main/install.sh | bash
+```
+
+O [`install.sh`](install.sh) baixa a versão mais recente, confere o SHA-256 e
+instala: no Ubuntu/Debian, o `.deb` (pede a senha); nas outras distribuições,
+em `~/.local`, com atalho no menu de aplicativos e sem sudo. Rodar de novo
+atualiza. Para remover: `... | bash -s -- --uninstall`.
+
+À mão: no Ubuntu/Debian, `sudo apt install ./ferrugem-mail_<versão>_amd64.deb`;
+nas outras, extraia o `.tar.gz` e rode `cp -r bin share ~/.local/` dentro da pasta.
 
 Precisa da glibc 2.35 ou mais nova (Ubuntu 22.04, Debian 12, Fedora 36 ou
 mais novos).
