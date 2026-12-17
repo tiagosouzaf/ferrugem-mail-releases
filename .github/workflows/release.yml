@@ -124,7 +124,7 @@ jobs:
     name: macOS
     needs: versao
     if: needs.versao.outputs.exists == 'false'
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - name: Baixar o código
