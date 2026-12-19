@@ -46,6 +46,12 @@ nas outras, extraia o `.tar.gz` e rode `cp -r bin share ~/.local/` dentro da pas
 Precisa da glibc 2.35 ou mais nova (Ubuntu 22.04, Debian 12, Fedora 36 ou
 mais novos).
 
+## Atualizar
+
+O próprio app avisa quando sai uma versão nova, com uma faixa no topo da
+janela: clique em **Atualizar agora** e ele baixa, confere o SHA-256, instala e
+reabre sozinho. Pelo terminal: `ferrugem-mail --atualizar`.
+
 ## Problemas e sugestões
 
 Abra uma [issue](https://github.com/tiagosouzaf/ferrugem-mail-releases/issues).
